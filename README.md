@@ -2,6 +2,10 @@
 
 Kindred is a browser-based relationship advisor built with vanilla JavaScript, Express, MongoDB, and Gemini.
 
+## Live app
+
+Visit [Kindred](https://kindred-yln7.onrender.com/).
+
 ## Run locally
 
 Install dependencies. Add `GEMINI_API_KEY`, your MongoDB Atlas `MONGODB_URI`, and a random `SESSION_SECRET` of at least 32 characters to your ignored `.env` file. `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash-lite`. Use `.env.example` as a reference without overwriting existing secrets.
