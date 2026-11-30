@@ -1,5 +1,14 @@
-import { currentUser, authDB, logout } from "./app.js";
-import { loadConversationMessages, startNewConversation } from "./chatUI.js";
+import { currentUser, logout } from "./app.js";
+import {
+  currentConversationId,
+  loadConversationMessages,
+  startNewConversation,
+} from "./chatUI.js";
+import {
+  deleteConversation as removeConversation,
+  listConversations,
+  updateConversation,
+} from "./services/conversationService.js";
 
 let conversationsList = null;
 
@@ -112,7 +121,7 @@ function createConversationItem(conversation) {
   pinBtn.innerHTML = conversation.pinned ? "📌 Unpin" : "📌 Pin";
   pinBtn.onclick = (e) => {
     e.stopPropagation();
-    togglePinConversation(conversation.id);
+    togglePinConversation(conversation.id, !conversation.pinned, pinBtn);
   };
 
   const deleteBtn = document.createElement("button");
@@ -120,7 +129,7 @@ function createConversationItem(conversation) {
   deleteBtn.innerHTML = "🗑️ Delete";
   deleteBtn.onclick = (e) => {
     e.stopPropagation();
-    deleteConversation(conversation.id);
+    deleteConversation(conversation.id, deleteBtn);
   };
 
   menuDropdown.appendChild(enterBtn);
@@ -174,8 +183,13 @@ function setupNavEvents(nav, sidebar, toggleBtn, newChatBtn, logoutBtn) {
   });
 
   // Logout button
-  logoutBtn.addEventListener("click", () => {
-    logout();
+  logoutBtn.addEventListener("click", async () => {
+    try {
+      await logout();
+    } catch (error) {
+      console.error("Sign-out failed:", error);
+      window.alert("Could not sign out. Please try again.");
+    }
   });
 
   // Close sidebar when clicking outside
@@ -224,43 +238,50 @@ export async function enterConversation(convoId) {
   }
 }
 
-export async function togglePinConversation(convoId) {
+export async function togglePinConversation(convoId, pinned, button) {
+  if (button) button.disabled = true;
   try {
-    const conversation = await authDB.getConversation(convoId);
-    if (conversation) {
-      await authDB.updateConversation(convoId, {
-        pinned: !conversation.pinned,
-      });
-      await loadConversations();
-    }
+    await updateConversation(convoId, { pinned });
+    await loadConversations();
   } catch (error) {
     console.error("Error toggling pin:", error);
+    showSidebarError(error.message);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
-export async function deleteConversation(convoId) {
+export async function deleteConversation(convoId, button = null) {
   try {
     if (confirm("Are you sure you want to delete this conversation?")) {
-      await authDB.deleteConversation(convoId);
-      await loadConversations();
+      if (button) button.disabled = true;
+      await removeConversation(convoId);
+      if (currentConversationId === convoId) {
+        await startNewConversation();
+      } else {
+        await loadConversations();
+      }
     }
   } catch (error) {
     console.error("Error deleting conversation:", error);
+    showSidebarError(error.message);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
 export async function loadConversations() {
+  if (!currentUser || !conversationsList) return;
+
+  conversationsList.setAttribute("aria-busy", "true");
+  conversationsList.innerHTML = "";
+  const loadingMessage = document.createElement("div");
+  loadingMessage.className = "empty-conversations";
+  loadingMessage.textContent = "Loading conversations...";
+  conversationsList.appendChild(loadingMessage);
+
   try {
-    if (!currentUser || !authDB || !conversationsList) return;
-
-    const conversations = await authDB.getConversationsByUser(currentUser.id);
-
-    // Sort by pinned first, then by lastUpdated
-    conversations.sort((a, b) => {
-      if (a.pinned && !b.pinned) return -1;
-      if (!a.pinned && b.pinned) return 1;
-      return new Date(b.lastUpdated) - new Date(a.lastUpdated);
-    });
+    const conversations = await listConversations();
 
     // Clear current list
     conversationsList.innerHTML = "";
@@ -278,17 +299,28 @@ export async function loadConversations() {
     }
   } catch (error) {
     console.error("Error loading conversations:", error);
-    conversationsList.innerHTML = "";
-    const errorMessage = document.createElement("div");
-    errorMessage.className = "error-message";
-    errorMessage.textContent = "Error loading conversations";
-    conversationsList.appendChild(errorMessage);
+    showSidebarError(error.message, loadConversations);
+  } finally {
+    conversationsList.setAttribute("aria-busy", "false");
   }
 }
 
-export function setCurrentConversation(id) {
-  // This will be used by chatUI
-  // console.log("Current conversation set to:", id);
+function showSidebarError(message, retry) {
+  if (!conversationsList) return;
+  conversationsList.innerHTML = "";
+  const errorMessage = document.createElement("div");
+  errorMessage.className = "error-message";
+  errorMessage.style.display = "block";
+  errorMessage.textContent = message || "Could not load conversations.";
+  conversationsList.appendChild(errorMessage);
+
+  if (retry) {
+    const retryButton = document.createElement("button");
+    retryButton.className = "menu-option";
+    retryButton.textContent = "Try again";
+    retryButton.addEventListener("click", retry);
+    conversationsList.appendChild(retryButton);
+  }
 }
 
 // Initialize the navigation
@@ -296,10 +328,7 @@ function initNavigation() {
   const nav = createNavigationMenu();
   document.body.appendChild(nav);
 
-  // Load conversations after a short delay to ensure user is set
-  setTimeout(() => {
-    loadConversations();
-  }, 100);
+  loadConversations();
 
   return nav;
 }

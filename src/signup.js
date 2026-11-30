@@ -1,6 +1,6 @@
-import { authDB } from "./auth";
+import { signUp } from "./services/authService.js";
 import { createSignInPage } from "./signIn";
-import { initApp, setCurrentUser } from "./app";
+import { initApp } from "./app";
 
 function showSignUpPage(authContainer, username, displayName) {
   authContainer.innerHTML = "";
@@ -56,6 +56,9 @@ function showSignUpPage(authContainer, username, displayName) {
     usernameInput.className = "auth-input";
     usernameInput.required = true;
     usernameInput.autofocus = true;
+    usernameInput.autocomplete = "username";
+    usernameInput.minLength = 3;
+    usernameInput.maxLength = 30;
   }
 
   // Display name input (required)
@@ -65,13 +68,32 @@ function showSignUpPage(authContainer, username, displayName) {
   displayNameInput.className = "auth-input";
   displayNameInput.value = displayName || "";
   displayNameInput.required = true;
+  displayNameInput.maxLength = 80;
+  displayNameInput.autocomplete = "name";
   if (username) {
     displayNameInput.autofocus = true;
   }
 
+  const passwordInput = document.createElement("input");
+  passwordInput.type = "password";
+  passwordInput.placeholder = "Create a password (at least 8 characters)";
+  passwordInput.className = "auth-input";
+  passwordInput.required = true;
+  passwordInput.minLength = 8;
+  passwordInput.autocomplete = "new-password";
+
+  const confirmPasswordInput = document.createElement("input");
+  confirmPasswordInput.type = "password";
+  confirmPasswordInput.placeholder = "Confirm your password";
+  confirmPasswordInput.className = "auth-input";
+  confirmPasswordInput.required = true;
+  confirmPasswordInput.minLength = 8;
+  confirmPasswordInput.autocomplete = "new-password";
+
   const signUpBtn = document.createElement("button");
   signUpBtn.className = "auth-btn primary";
   signUpBtn.textContent = "Create Account & Start Chatting";
+  signUpBtn.type = "submit";
 
   const backBtn = document.createElement("button");
   backBtn.className = "auth-btn secondary";
@@ -93,6 +115,8 @@ function showSignUpPage(authContainer, username, displayName) {
   }
 
   form.appendChild(displayNameInput);
+  form.appendChild(passwordInput);
+  form.appendChild(confirmPasswordInput);
   form.appendChild(signUpBtn);
   form.appendChild(backBtn);
   form.appendChild(loadingSpinner);
@@ -115,6 +139,7 @@ function showSignUpPage(authContainer, username, displayName) {
       username ||
       (usernameInput ? usernameInput.value.trim().toLowerCase() : "");
     const finalDisplayName = displayNameInput.value.trim();
+    const password = passwordInput.value;
 
     if (!finalUsername) {
       showError(errorMessage, "Please enter a username");
@@ -126,18 +151,27 @@ function showSignUpPage(authContainer, username, displayName) {
       return;
     }
 
-    // Validate username format
-    const usernameRegex = /^[a-zA-Z0-9_]+$/;
-    if (!usernameRegex.test(finalUsername)) {
-      showError(
-        errorMessage,
-        "Username can only contain letters, numbers, and underscores"
-      );
+    if (password.length < 8) {
+      showError(errorMessage, "Password must be at least 8 characters.");
       return;
     }
 
-    if (finalUsername.length < 3) {
-      showError(errorMessage, "Username must be at least 3 characters");
+    if (password !== confirmPasswordInput.value) {
+      showError(errorMessage, "The passwords do not match.");
+      return;
+    }
+
+    // Validate username format
+    const usernameRegex = /^[a-zA-Z0-9_]+$/;
+    if (
+      !usernameRegex.test(finalUsername) ||
+      finalUsername.length < 3 ||
+      finalUsername.length > 30
+    ) {
+      showError(
+        errorMessage,
+        "Username must be 3-30 characters using only letters, numbers, or underscores."
+      );
       return;
     }
 
@@ -147,24 +181,14 @@ function showSignUpPage(authContainer, username, displayName) {
     errorMessage.textContent = "";
 
     try {
-      // Double-check username isn't taken
-      const existingUser = await authDB.getUserByUsername(finalUsername);
-      if (existingUser) {
-        throw { name: "ConstraintError" };
-      }
-
-      const newUser = await authDB.createUser(finalUsername, finalDisplayName);
-      setCurrentUser(newUser);
+      await signUp({
+        username: finalUsername,
+        displayName: finalDisplayName,
+        password,
+      });
       await initApp();
     } catch (error) {
-      if (error.name === "ConstraintError") {
-        showError(
-          errorMessage,
-          "This username is already taken. Please choose another."
-        );
-      } else {
-        showError(errorMessage, "Failed to create account. Please try again.");
-      }
+      showError(errorMessage, error.message || "Account creation failed.");
       console.error("Signup error:", error);
     } finally {
       signUpBtn.style.display = "block";

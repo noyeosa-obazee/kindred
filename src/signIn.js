@@ -1,6 +1,6 @@
-import { authDB } from "./auth";
+import { signIn as signInAccount } from "./services/authService.js";
 import { showSignUpPage } from "./signup";
-import { initApp, setCurrentUser } from "./app";
+import { initApp } from "./app";
 
 function createSignInPage() {
   const container = document.createElement("div");
@@ -39,6 +39,16 @@ function createSignInPage() {
   usernameInput.className = "auth-input";
   usernameInput.required = true;
   usernameInput.autofocus = true;
+  usernameInput.autocomplete = "username";
+  usernameInput.minLength = 3;
+  usernameInput.maxLength = 30;
+
+  const passwordInput = document.createElement("input");
+  passwordInput.type = "password";
+  passwordInput.placeholder = "Enter your password...";
+  passwordInput.className = "auth-input";
+  passwordInput.required = true;
+  passwordInput.autocomplete = "current-password";
 
   const signInBtn = document.createElement("button");
   signInBtn.className = "auth-btn primary";
@@ -98,6 +108,7 @@ function createSignInPage() {
 
   form.appendChild(formTitle);
   form.appendChild(usernameInput);
+  form.appendChild(passwordInput);
   form.appendChild(signInBtn);
   form.appendChild(loadingSpinner);
   form.appendChild(errorContainer);
@@ -106,7 +117,7 @@ function createSignInPage() {
   // Footer
   const footer = document.createElement("div");
   footer.className = "auth-footer";
-  footer.textContent = "Your conversations are private and secure. ✨";
+  footer.textContent = "Your conversations are private to your account. ✨";
 
   container.appendChild(header);
   container.appendChild(form);
@@ -116,6 +127,7 @@ function createSignInPage() {
   setupAuthEvents(
     container,
     usernameInput,
+    passwordInput,
     signInBtn,
     form,
     loadingSpinner,
@@ -132,6 +144,7 @@ function createSignInPage() {
 function setupAuthEvents(
   container,
   usernameInput,
+  passwordInput,
   signInBtn,
   form,
   loadingSpinner,
@@ -145,13 +158,14 @@ function setupAuthEvents(
     e.preventDefault();
 
     const username = usernameInput.value.trim().toLowerCase();
+    const password = passwordInput.value;
 
-    if (!username) {
+    if (!username || !password) {
       showError(
         errorContainer,
         errorMessage,
         signupSuggestion,
-        "Please enter your username"
+        "Please enter your username and password."
       );
       return;
     }
@@ -162,35 +176,18 @@ function setupAuthEvents(
     errorContainer.style.display = "none";
 
     try {
-      // Check if user exists by username
-      const existingUser = await authDB.getUserByUsername(username);
-
-      if (existingUser) {
-        // User exists - sign them in
-        await authDB.updateUserLastLogin(existingUser.id);
-        setCurrentUser(existingUser);
-        await initApp();
-      } else {
-        // Username not found - show error with suggestion
-        showError(
-          errorContainer,
-          errorMessage,
-          signupSuggestion,
-          `Username "${username}" not found.`
-        );
-
-        // Clear the input for retry
-        usernameInput.focus();
-        usernameInput.select();
-      }
+      await signInAccount({ username, password });
+      await initApp();
     } catch (error) {
       showError(
         errorContainer,
         errorMessage,
         signupSuggestion,
-        "Something went wrong. Please try again."
+        error.message || "Sign-in failed. Please try again."
       );
       console.error("Auth error:", error);
+      passwordInput.value = "";
+      passwordInput.focus();
     } finally {
       // Hide loading
       signInBtn.style.display = "block";
@@ -208,19 +205,13 @@ function setupAuthEvents(
     showSignUpPage(container, "", "");
   });
 
-  // Clear error when user starts typing
-  usernameInput.addEventListener("input", () => {
-    if (errorContainer.style.display === "block") {
-      errorContainer.style.display = "none";
-    }
-  });
-
-  // Enter key support
-  usernameInput.addEventListener("keypress", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      form.dispatchEvent(new Event("submit"));
-    }
+  // Clear error when the user edits their credentials.
+  [usernameInput, passwordInput].forEach((input) => {
+    input.addEventListener("input", () => {
+      if (errorContainer.style.display === "block") {
+        errorContainer.style.display = "none";
+      }
+    });
   });
 }
 

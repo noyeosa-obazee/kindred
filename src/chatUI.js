@@ -1,27 +1,16 @@
-import {
-  generateResponse,
-  clearChatSession,
-  updateChatSession,
-} from "./generateResponse.js";
 import { parseMarkdownToDOM } from "./parseMarkdown.js";
-import { currentUser, authDB } from "./app.js";
-import { loadConversations, setCurrentConversation } from "./navBar.js";
-
-let signIn = false;
-const storedUser = sessionStorage.getItem("currentUser");
+import { currentUser } from "./app.js";
+import { loadConversations } from "./navBar.js";
+import {
+  createConversation,
+  getConversation,
+  sendMessage as sendConversationMessage,
+} from "./services/conversationService.js";
 
 // Global state
 export let currentConversationId = null;
 export let messagesContainer = null;
 export let chatbotUI = null;
-
-export function setSignIn(state) {
-  signIn = state;
-}
-
-export function getSignIn() {
-  return signIn;
-}
 
 // Create the complete chatbot UI with JavaScript
 function createChatbotUI() {
@@ -73,22 +62,15 @@ function createChatbotUI() {
   messageContent.className = "message-content";
 
   const welcomePara1 = document.createElement("p");
-  const welcomeText1 = document.createTextNode(
+  const welcomeText = document.createTextNode(
     `Hello ${currentUser.displayName}! I'm your relationship advisor 💕`
   );
-  welcomePara1.appendChild(welcomeText1);
+  welcomePara1.appendChild(welcomeText);
+  messageContent.appendChild(welcomePara1);
 
   const welcomePara2 = document.createElement("p");
-  const welcomeText2 = !signIn
-    ? document.createTextNode(
-        "I'm here to help with dating advice, communication tips, conflict resolution, and relationship guidance. What's on your mind?"
-      )
-    : document.createTextNode(
-        `Welcome back, ${currentUser.name}! 💕, how may I help you?`
-      );
-  welcomePara2.appendChild(welcomeText2);
-
-  !signIn && messageContent.appendChild(welcomePara1);
+  welcomePara2.textContent =
+    "I'm here to help with dating advice, communication, conflict resolution, and relationship guidance. What's on your mind?";
   messageContent.appendChild(welcomePara2);
 
   const messageTime = document.createElement("div");
@@ -206,11 +188,6 @@ function initChatbot() {
 }
 export async function startNewConversation() {
   try {
-    // Clear current chat session if exists
-    if (currentConversationId && typeof clearChatSession === "function") {
-      clearChatSession(currentConversationId);
-    }
-
     // Clear current conversation
     currentConversationId = null;
 
@@ -242,10 +219,7 @@ export async function startNewConversation() {
       chatbotUI.messagesContainer.appendChild(welcomeMsg);
     }
 
-    // Load conversations in sidebar
-    if (typeof loadConversations === "function") {
-      await loadConversations();
-    }
+    await loadConversations();
   } catch (error) {
     console.error("Error starting new conversation:", error);
   }
@@ -255,66 +229,54 @@ async function sendMessage(chatbot) {
   const message = chatbot.textInput.value.trim();
   if (!message) return;
 
-  // Add user message to UI
-  addMessage(chatbot.messagesContainer, message, "user");
+  let userMessageElement = null;
   chatbot.textInput.value = "";
   chatbot.textInput.style.height = "auto";
-
-  // Show typing indicator
+  chatbot.textInput.disabled = true;
+  chatbot.sendBtn.disabled = true;
+  chatbot.sendBtn.setAttribute("aria-busy", "true");
   chatbot.typingIndicator.style.display = "flex";
   chatbot.messagesContainer.scrollTop = chatbot.messagesContainer.scrollHeight;
 
   try {
-    // Create conversation if doesn't exist
-    if (!currentConversationId && currentUser) {
-      const newConvo = await authDB.createConversation(currentUser.id);
-      currentConversationId = newConvo.id;
-
-      // Update navbar
-      if (typeof loadConversations === "function") {
-        await loadConversations();
-      }
+    if (!currentConversationId) {
+      const conversation = await createConversation();
+      currentConversationId = conversation.id;
+      await loadConversations();
     }
 
-    // Save user message to database
-    if (currentConversationId) {
-      const userMessage = {
-        content: message,
-        sender: "user",
-        timestamp: new Date(),
-      };
-      await authDB.addMessageToConversation(currentConversationId, userMessage);
-    }
-
-    // Generate AI response using the chat session
-    const aiResponse = await generateResponse(message, currentConversationId);
-    chatbot.typingIndicator.style.display = "none";
-
-    // Add AI message to UI
-    addMessage(chatbot.messagesContainer, aiResponse, "bot");
-
-    // Save AI message to database
-    if (currentConversationId) {
-      const aiMessage = {
-        content: aiResponse,
-        sender: "bot",
-        timestamp: new Date(),
-      };
-      await authDB.addMessageToConversation(currentConversationId, aiMessage);
-
-      // Update conversations list
-      if (typeof loadConversations === "function") {
-        await loadConversations();
-      }
-    }
-  } catch (error) {
-    chatbot.typingIndicator.style.display = "none";
+    userMessageElement = addMessage(
+      chatbot.messagesContainer,
+      message,
+      "user",
+    );
+    userMessageElement.classList.add("pending");
+    const result = await sendConversationMessage(currentConversationId, message);
+    userMessageElement.classList.remove("pending");
     addMessage(
       chatbot.messagesContainer,
-      "Sorry, I encountered an error. Please try again",
-      "bot"
+      result.assistantMessage.content,
+      "bot",
     );
+    await loadConversations();
+  } catch (error) {
     console.error("Error sending message:", error);
+    if (userMessageElement) userMessageElement.remove();
+    chatbot.textInput.value = message;
+    chatbot.textInput.style.height = "auto";
+    chatbot.textInput.style.height =
+      Math.min(chatbot.textInput.scrollHeight, 120) + "px";
+    addMessage(
+      chatbot.messagesContainer,
+      `I couldn't send that message: ${error.message}`,
+      "bot",
+    );
+  } finally {
+    chatbot.typingIndicator.style.display = "none";
+    chatbot.textInput.disabled = false;
+    chatbot.sendBtn.disabled = false;
+    chatbot.sendBtn.removeAttribute("aria-busy");
+    chatbot.textInput.focus();
   }
 }
 
@@ -347,60 +309,44 @@ export function addMessage(container, text, sender) {
   container.appendChild(messageDiv);
 
   container.scrollTop = container.scrollHeight;
+  return messageDiv;
 }
 export async function loadConversationMessages(conversationId) {
+  if (!chatbotUI || !chatbotUI.messagesContainer) return;
+
+  const container = chatbotUI.messagesContainer;
+  container.innerHTML = "";
+  const loadingMessage = document.createElement("p");
+  loadingMessage.className = "conversation-loading";
+  loadingMessage.textContent = "Loading conversation...";
+  container.appendChild(loadingMessage);
+
   try {
-    if (!chatbotUI || !chatbotUI.messagesContainer) return;
-
-    const conversation = await authDB.getConversation(conversationId);
-    if (!conversation) return;
-
-    // Set current conversation
+    const conversation = await getConversation(conversationId);
     currentConversationId = conversationId;
+    container.innerHTML = "";
 
-    // Update chat session with conversation history
-    if (typeof updateChatSession === "function") {
-      await updateChatSession(conversationId);
-    }
-
-    // Clear current messages
-    chatbotUI.messagesContainer.innerHTML = "";
-
-    // Load all messages
-    if (conversation.messages && conversation.messages.length > 0) {
-      conversation.messages.forEach((message) => {
-        addMessage(
-          chatbotUI.messagesContainer,
-          message.content,
-          message.sender
-        );
-      });
-    } else {
-      // Add welcome message if no messages
-      const welcomeMsg = document.createElement("div");
-      welcomeMsg.className = "message bot-message";
-
-      const messageContent = document.createElement("div");
-      messageContent.className = "message-content";
-
-      const welcomePara = document.createElement("p");
-      const welcomeText = document.createTextNode(
-        `Welcome back to this conversation! Continue where you left off. 💕`
+    if (conversation.messages.length === 0) {
+      addMessage(
+        container,
+        "Welcome back to this conversation! Continue where you left off. 💕",
+        "bot",
       );
-      welcomePara.appendChild(welcomeText);
-      messageContent.appendChild(welcomePara);
-
-      const messageTime = document.createElement("div");
-      messageTime.className = "message-time";
-      const timeText = document.createTextNode(getCurrentTime());
-      messageTime.appendChild(timeText);
-
-      welcomeMsg.appendChild(messageContent);
-      welcomeMsg.appendChild(messageTime);
-      chatbotUI.messagesContainer.appendChild(welcomeMsg);
+      return;
     }
+
+    conversation.messages.forEach((message) => {
+      addMessage(container, message.content, message.sender);
+    });
   } catch (error) {
     console.error("Error loading conversation messages:", error);
+    currentConversationId = null;
+    container.innerHTML = "";
+    addMessage(
+      container,
+      `Couldn't load this conversation: ${error.message}`,
+      "bot",
+    );
   }
 }
 
