@@ -1,6 +1,6 @@
 # Kindred
 
-Kindred is a browser-based relationship advisor built with vanilla JavaScript, Express, MongoDB, and Gemini. Accounts, conversations, and sessions are stored server-side in MongoDB. Gemini requests are made by the server, so the API key is never sent to the browser.
+Kindred is a browser-based relationship advisor built with vanilla JavaScript, Express, MongoDB, and Gemini.
 
 ## Run locally
 
@@ -33,6 +33,4 @@ Kindred needs a Node web service; GitHub Pages cannot run its API or authenticat
 - Start command: `npm start`
 - Environment variables: `GEMINI_API_KEY`, `MONGODB_URI`, and a strong `SESSION_SECRET`
 
-Passwords are hashed with bcrypt before storage. Authentication uses HTTP-only session cookies persisted in MongoDB, and login/registration attempts are rate-limited. Conversations are private to the signed-in account and synchronize across devices. Existing conversations stored in the browser are not imported into MongoDB; starting fresh is intentional. Password reset is not available yet.
-
-Do not add secrets to frontend code or committed files. Restrict the Gemini key to the Gemini API and configure usage limits. Revoke any Gemini key previously placed in client-side code; removing it from the current source does not invalidate copies already published or present in Git history.
+Passwords are hashed with bcrypt before storage. Authentication uses HTTP-only session cookies persisted in MongoDB, and login/registration attempts are rate-limited. Conversations are private to the signed-in account and synchronize across devices.
