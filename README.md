@@ -25,12 +25,4 @@ npm start
 
 Open `http://localhost:3000`. For frontend development with live reload, leave the server running and use a second terminal to run `npm run dev`; the development server proxies `/api` requests to the backend on port 3000.
 
-## Deploy
-
-Kindred needs a Node web service; GitHub Pages cannot run its API or authentication endpoints. For example, create a Render web service for this repository with:
-
-- Build command: `npm ci && npm run build`
-- Start command: `npm start`
-- Environment variables: `GEMINI_API_KEY`, `MONGODB_URI`, and a strong `SESSION_SECRET`
-
 Passwords are hashed with bcrypt before storage. Authentication uses HTTP-only session cookies persisted in MongoDB, and login/registration attempts are rate-limited. Conversations are private to the signed-in account and synchronize across devices.
